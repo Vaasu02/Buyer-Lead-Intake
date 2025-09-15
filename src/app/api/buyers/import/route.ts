@@ -111,41 +111,60 @@ export async function POST(request: NextRequest) {
       }))
     });
     
-    // Insert only unique rows in a transaction
+    // Insert only unique rows in smaller batches to avoid transaction timeouts
     let createdBuyers = [];
     
     if (uniqueRows.length > 0) {
-      createdBuyers = await prisma.$transaction(async (tx) => {
-        const buyers = [];
-        
-        for (const row of uniqueRows) {
-          const data = row.data;
-          
-          const buyer = await tx.buyer.create({
-            data: {
-              ...data,
-              ownerId: session.user.id,
-            },
+      // Process in batches of 5 to avoid transaction timeouts
+      const batchSize = 5;
+      const batches = [];
+      
+      for (let i = 0; i < uniqueRows.length; i += batchSize) {
+        batches.push(uniqueRows.slice(i, i + batchSize));
+      }
+      
+      for (const batch of batches) {
+        try {
+          const batchResults = await prisma.$transaction(async (tx) => {
+            const buyers = [];
+            
+            for (const row of batch) {
+              const data = row.data;
+              
+              const buyer = await tx.buyer.create({
+                data: {
+                  ...data,
+                  ownerId: session.user.id,
+                },
+              });
+              
+              // Create history entry
+              await tx.buyerHistory.create({
+                data: {
+                  buyerId: buyer.id,
+                  changedById: session.user.id,
+                  diff: {
+                    action: "create",
+                    source: "csv_import",
+                    fields: Object.keys(data),
+                  },
+                },
+              });
+              
+              buyers.push(buyer);
+            }
+            
+            return buyers;
+          }, {
+            timeout: 10000, // 10 second timeout per batch
           });
           
-          // Create history entry
-          await tx.buyerHistory.create({
-            data: {
-              buyerId: buyer.id,
-              changedById: session.user.id,
-              diff: {
-                action: "create",
-                source: "csv_import",
-                fields: Object.keys(data),
-              },
-            },
-          });
-          
-          buyers.push(buyer);
+          createdBuyers.push(...batchResults);
+        } catch (batchError) {
+          console.error(`Error processing batch:`, batchError);
+          // Continue with next batch instead of failing completely
         }
-        
-        return buyers;
-      });
+      }
     }
     
     // Build response message
@@ -177,8 +196,21 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error("Error importing buyers:", error);
+    
+    // Provide more specific error messages
+    let errorMessage = "Failed to import buyers";
+    if (error instanceof Error) {
+      if (error.message.includes("Transaction")) {
+        errorMessage = "Database transaction failed. Please try importing smaller batches.";
+      } else if (error.message.includes("timeout")) {
+        errorMessage = "Import timed out. Please try with fewer rows.";
+      } else {
+        errorMessage = `Import failed: ${error.message}`;
+      }
+    }
+    
     return NextResponse.json(
-      { error: "Failed to import buyers" },
+      { error: errorMessage },
       { status: 500 }
     );
   }

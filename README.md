@@ -90,7 +90,7 @@ EMAIL_FROM=noreply@yourdomain.com
 # Generate Prisma client
 npx prisma generate
 
-# Run database migrations
+# Run database migrations (this will apply all migrations including all tables)
 npx prisma migrate dev
 ```
 
@@ -105,6 +105,22 @@ npm run dev
 ### 5. Demo Login
 
 For quick testing, use the **"Login with Demo Account"** button on the sign-in page.
+
+## 🔧 Troubleshooting
+
+### Authentication Issues
+If you encounter `VerificationToken` table errors:
+```bash
+# Reset and reapply all migrations
+npx prisma migrate reset --force
+npx prisma generate
+```
+
+### Database Connection Issues
+Make sure your `.env` file has the correct database URL:
+```env
+DATABASE_URL="your_postgresql_connection_string"
+```
 
 ## 🗄️ Database Schema
 

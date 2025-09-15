@@ -95,7 +95,11 @@ export const csvRowSchema = z.object({
     .max(1000, "Notes must be at most 1000 characters")
     .optional()
     .or(z.literal("")),
-  tags: z.string().optional().transform((val) => val && val.trim() !== "" ? val.split(",").map(tag => tag.trim()) : []),
+  tags: z.string().optional().transform((val) => {
+    if (!val || val.trim() === "") return [];
+    // Support both comma and semicolon separators
+    return val.split(/[,;]/).map(tag => tag.trim()).filter(tag => tag !== "");
+  }),
 }).refine(
   (data) => {
     // BHK is required if propertyType is Apartment or Villa
